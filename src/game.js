@@ -66,10 +66,10 @@ function fallbackTile(letter) {
 
 export function createGame(ctx) {
   const { scene, camera, rig, heightAt, items, terrain, sky, roads, project, atmosphere, ui, reducedMotion, debug, setHash } = ctx;
-  const cityId = ctx.city || 'braga';
+  const cityId = ctx.city || 'barcelos';
   const byId = new Map(items.map((it) => [it.data.id, it]));
 
-  const hud = createGameHud({ onExit: () => stop(), onGo: () => goToTarget(), onAction: (act) => action(act), onFlight: (input) => ctx.onTouchFlight?.(input) });
+  const hud = createGameHud({ onExit: () => stop(), onGo: () => goToTarget(), onAction: (act) => action(act), onFlight: (input) => ctx.onTouchFlight?.(input), shell: ctx.shell ?? null });
   const audio = createGameAudio();
   const vfx = createGameVfx({ scene });
   const progress = createGameProgress(cityId);
@@ -124,7 +124,7 @@ export function createGame(ctx) {
   async function loadConfig() {
     if (config) return config;
     if (loading) return loading;
-    loading = fetch(assetUrl('data/game.json'), { cache: 'no-cache' })
+    loading = fetch(assetUrl('data/game.json'))
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((json) => {
         config = json;
@@ -132,7 +132,7 @@ export function createGame(ctx) {
         return config;
       })
       .catch((err) => {
-        console.warn('[braga] game data failed, using a built-in set', err);
+        console.warn('[barcelos] game data failed, using a built-in set', err);
         config = builtinConfig();
         build(config);
         return config;
@@ -143,44 +143,53 @@ export function createGame(ctx) {
   // Fallback if data/game.json will not load: the same six shards, no text.
   function builtinConfig() {
     return {
-      start_landmark: 'se-braga',
+      start_landmark: 'ponte-medieval',
       start_distance_m: 220,
       start_height_m: 70,
       reveal_radius_m: 340,
       scan_radius_m: 95,
       scan_hold_s: 1.3,
       combo_window_s: 9,
-      shards: ['se-braga', 'arco-porta-nova', 'torre-menagem', 'estadio-braga', 'bom-jesus', 'sameiro'].map((id) => ({
-        id,
-        landmark_id: id,
-        tile: `assets/game/shard-${id}.jpg`,
-        name_ru: id,
-        clue_ru: 'Найдите осколок.',
-        lore_ru: '',
-        points: 100,
-      })),
+      shards: ['ponte-medieval', 'paco-condes', 'igreja-matriz', 'bom-jesus-cruz', 'torre-menagem', 'parque-cidade'].map((id) => ({ id, landmark_id: id, points: 100 })),
     };
   }
 
-  const pick = (o, key) => o?.[`${key}_${language}`] || o?.[`${key}_ru`] || '';
+  // Text of a shard. A shard def may carry name_<lang> and clue_<lang> (Braga's
+  // data/game.json does). A def with no text reads the landmark itself: its
+  // name, and the first sentence of its own short text in the reader's language.
+  const firstSentence = (s) => String(s || '').match(/^.+?[.!?](?=\s|$)/)?.[0] ?? String(s || '');
+  const pick = (holder, key) => {
+    const o = holder.def;
+    const own = o?.[`${key}_${language}`] || o?.[`${key}_ru`];
+    if (own) return own;
+    const d = holder.item?.data;
+    if (key === 'name') return d?.name || '';
+    if (key === 'clue') return firstSentence(d?.short);
+    return '';
+  };
 
   function build(cfg) {
     const palette = [0xffd27a, 0x9fd0ff, 0xf0c46a, 0x8ec5ff, 0xffe19a, 0xbcd8ff];
     shards = cfg.shards
       .map((def, i) => {
-        const item = byId.get(def.landmark_id);
-        if (!item) {
-          console.warn(`[braga] game shard "${def.id}": no landmark ${def.landmark_id}`);
+        // a shard hangs over a landmark, or over a point (lat, lon) from the city
+        // data that is not a landmark: a square, a cafe
+        const item = def.landmark_id ? byId.get(def.landmark_id) : null;
+        const spot = !item && Number.isFinite(def.lat) && Number.isFinite(def.lon) && typeof project === 'function' ? project(def.lat, def.lon) : null;
+        if (!item && !spot) {
+          console.warn(`[barcelos] game shard "${def.id}": no landmark ${def.landmark_id}`);
           return null;
         }
-        const x = item.center.x;
-        const z = item.center.z;
-        const ground = Math.max(heightAt(x, z), item.base ?? heightAt(x, z));
-        const y = (item.top ?? ground + 20) + 6;
+        const x = item ? item.center.x : spot.x;
+        const z = item ? item.center.z : spot.z;
+        const ground = Math.max(heightAt(x, z), item?.base ?? heightAt(x, z));
+        const y = (item?.top ?? ground + 20) + 6;
         const pos = new THREE.Vector3(x, y, z);
 
-        const tex = fallbackTile((pick(def, 'name') || def.id).slice(0, 1).toUpperCase());
-        const holder = { def, item, pos, index: i, color: palette[i % palette.length], tex, sprite: null, glow: null, beam: null, ring: null, found: progress.has(def.id) };
+        const holder = { def, item, pos, index: i, color: palette[i % palette.length], tex: null, sprite: null, glow: null, beam: null, ring: null, found: progress.has(def.id) };
+        holder.letter = (pick(holder, 'name') || def.id).slice(0, 1).toUpperCase();
+        const tex = fallbackTile(holder.letter);
+        holder.tex = tex;
 
         const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
         const sprite = new THREE.Sprite(spriteMat);
@@ -216,7 +225,7 @@ export function createGame(ctx) {
       })
       .filter(Boolean);
     // the HUD panel follows the final shard list
-    hud.setShards(shards.map((s) => ({ id: s.def.id, tile: assetUrl(s.def.tile) })));
+    hud.setShards(shards.map((s) => ({ id: s.def.id, tile: s.def.tile ? assetUrl(s.def.tile) : null, letter: s.letter })));
     for (const s of shards) if (s.found) hud.found(s.index);
     loadTextures();
     updateTarget();
@@ -226,6 +235,7 @@ export function createGame(ctx) {
   function loadTextures() {
     const loader = new THREE.TextureLoader();
     for (const s of shards) {
+      if (!s.def.tile) continue; // no tile art (Barcelos): the lettered placeholder stays
       const url = assetUrl(s.def.tile);
       loader.load(
         url,
@@ -487,6 +497,40 @@ export function createGame(ctx) {
     }
   }
 
+  // The clue bar (the HUD's tc slot) paints over the label layer. A label that
+  // would sit under it moves down to just below the bar. The labels are placed
+  // by the CSS2D renderer through an inline transform; we read the anchor point
+  // from it and offset the label with `top` (no layout read for far labels).
+  const LABEL_GAP = 6;
+  const LABEL_XFORM = /translate\((-?[\d.e+-]+)px,\s*(-?[\d.e+-]+)px\)/;
+  const LABEL_MAX_H = 80; // the tallest label (with a thumbnail) is about 40 px
+  let clueBar = null; // the bar's rect, or null when no bar shows
+  function measureClueBar() {
+    const tc = document.querySelector('#hud .hud-slot[data-slot="tc"]');
+    clueBar = tc && !tc.hidden && tc.getClientRects().length ? tc.getBoundingClientRect() : null;
+  }
+  function keepLabelsBelowClueBar() {
+    measureClueBar(); // one rect read a frame: the bar moves with the layout and the objective
+    for (const it of items) {
+      const el = it.labelEl;
+      if (!el) continue;
+      let shift = 0;
+      const m = clueBar && el.style.display !== 'none' ? LABEL_XFORM.exec(el.style.transform) : null;
+      const x = m ? +m[1] : 0;
+      const bottom = m ? +m[2] : 0;
+      // only a label near the bar needs its size (a layout read); the thumbnail
+      // can change the size after the first frame, so it is never cached
+      if (m && bottom > clueBar.top && bottom - LABEL_MAX_H < clueBar.bottom + LABEL_GAP) {
+        const top = bottom - el.offsetHeight;
+        const half = el.offsetWidth / 2;
+        // only a label that reaches into the bar moves; one wholly above stays
+        if (x + half > clueBar.left && x - half < clueBar.right && top < clueBar.bottom + LABEL_GAP) shift = Math.round(clueBar.bottom + LABEL_GAP - top);
+      }
+      const css = shift ? `${shift}px` : '';
+      if (el.style.top !== css) el.style.top = css;
+    }
+  }
+
   // Hide landmark labels under the fog; they fade in as their area is
   // uncovered, so the city is genuinely discovered. The current target
   // always stays visible.
@@ -628,7 +672,7 @@ export function createGame(ctx) {
     // to 40 m so a shard can actually be reached (restored on stop)
     rig.controls.minDistance = 10;
     // plain left-drag turns the view while the game runs
-    rig.setGameMode?.(true);
+    rig.setGameMode?.(true, sky ? (x, z) => sky.at(x, z, 0) : null);
     // clear the fog except the start; stamps reveal as the player flies
     shroud.reset();
     shroud.set(true);
@@ -681,8 +725,8 @@ export function createGame(ctx) {
     updateLabels();
     // first visit: show the controls once
     try {
-      if (!localStorage.getItem('braga-game-help')) {
-        localStorage.setItem('braga-game-help', '1');
+      if (!localStorage.getItem('barcelos-game-help')) {
+        localStorage.setItem('barcelos-game-help', '1');
         setTimeout(() => {
           if (active) hud.showHelp();
         }, 1100);
@@ -710,7 +754,11 @@ export function createGame(ctx) {
     camera.fov = BASE_FOV;
     camera.updateProjectionMatrix();
     audio.stopAmbient();
-    for (const it of items) it.labelEl?.classList.remove('is-unexplored');
+    for (const it of items) {
+      it.labelEl?.classList.remove('is-unexplored');
+      if (it.labelEl) it.labelEl.style.top = '';
+    }
+    clueBar = null;
     if (savedTime) ctx.setTime?.(savedTime);
     ctx.onExit?.();
   }
@@ -748,8 +796,8 @@ export function createGame(ctx) {
   function complete() {
     audio.complete();
     hud.banner(t('Панно собрано!'));
-    hud.setClue({ clue: t('Панно собрано!'), name: '', distanceM: 0, bearing: null });
-    hud.finale(assetUrl(config?.mural || 'assets/game/mural.jpg'), score);
+    hud.setClue({ clue: t('Панно собрано!'), name: '', distanceM: 0, bearing: null, done: t('Панно собрано! Выйди и исследуй город') });
+    hud.finale(config?.mural ? assetUrl(config.mural) : null, score); // Barcelos has no mural image
     shroud.stamp(0, 0, 1e5); // reveal the whole map
     shroud.flush();
     debug?.game && (debug.game.complete = true);
@@ -866,7 +914,7 @@ export function createGame(ctx) {
       fwd.normalize();
       const dir = new THREE.Vector3().subVectors(ts.pos, camera.position).setY(0).normalize();
       const bearing = Math.atan2(fwd.x * dir.z - fwd.z * dir.x, fwd.x * dir.x + fwd.z * dir.z);
-      hud.setClue({ clue: pick(ts.def, 'clue'), name: pick(ts.def, 'name'), distanceM: distM(camera.position, ts.pos), bearing, step: `${t('Осколок')} ${foundCount() + 1}/${shards.length}` });
+      hud.setClue({ clue: pick(ts, 'clue'), name: pick(ts, 'name'), distanceM: distM(camera.position, ts.pos), bearing, step: `${t('Осколок')} ${foundCount() + 1}/${shards.length}` });
     }
 
     // flight readout, and a trickle of points for skimming low and fast
@@ -905,6 +953,7 @@ export function createGame(ctx) {
       labelT = 0;
       updateLabels();
     }
+    keepLabelsBelowClueBar();
 
     // echo cooldown
     if (echoCd > 0) {
@@ -1031,6 +1080,10 @@ export function createGame(ctx) {
     },
     get helpOpen() {
       return hud.helpOpen;
+    },
+    // tests: the game HUD (check-hud drives the finale sheet through it)
+    get hud() {
+      return hud;
     },
     // tests: the current clue target and a scripted flight to it
     get targetPos() {

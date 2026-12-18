@@ -1,5 +1,7 @@
 {
   "id": "barcelos",
+  "hud_default": true,
+  "phone_default": true,
   "features": {
     "story": true
   },
