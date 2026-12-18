@@ -273,5 +273,16 @@ export const messages = {
   'Для этого устройства по умолчанию:': ['Predefinição para este dispositivo:', 'Default for this device:'],
   'Основа карты (рельеф, улицы, здания центра, достопримечательности, парки и река) загружается всегда. Выключенный слой не скачивается.': ['A base do mapa (relevo, ruas, edifícios do centro, monumentos, parques e rio) carrega sempre. Uma camada desligada não é descarregada.', 'The map base (terrain, streets, central buildings, landmarks, parks and the river) always loads. A layer that is off is not downloaded.'],
   'Загружаем этот район…': ['A carregar esta zona…', 'Loading this area…'], 'Загружаем': ['A carregar', 'Loading'],
+  // the HUD, the game and the phone map screen (src/hud.js, game.js, phone-v2.js); braga-3d's pt-PT and en
+  'Другие действия': ['Mais ações', 'More actions'],
+  'Ещё целей: {n}': ['Mais objetivos: {n}', 'More goals: {n}'],
+  'Для левши': ['Modo canhoto', 'Left-handed'],
+  'Играть': ['Jogar', 'Play'],
+  'Настройки': ['Definições', 'Settings'],
+  'Стик — идти, за кольцо — бегом, проведите по экрану — смотреть': ['Joystick para andar, arraste para lá do anel para correr, deslize para olhar', 'Stick to walk, drag past the ring to run, swipe to look'],
+  'Панно собрано! Выйди и исследуй город': ['Painel completo! Sai e explora a cidade', 'Mural complete! Exit and explore the city'],
+  'Навигация': ['Navegação', 'Navigation'], 'Источники данных и лицензии': ['Fontes e licenças dos dados', 'Data sources and licences'],
+  'Сегодня': ['Hoje', 'Today'], 'Учить': ['Aprender', 'Learn'], 'Офлайн': ['Offline', 'Offline'], 'Сохранено': ['Guardado', 'Saved'],
+  'Звук': ['Som', 'Sound'],
   'Не загрузились участки карты:': ['Zonas do mapa que falharam:', 'Map areas that failed to load:'], 'Район загружен': ['Zona carregada', 'Area loaded'],
 };

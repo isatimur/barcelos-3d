@@ -94,6 +94,26 @@ async function start() {
   }
   loader.set(0.08, t('Загружаем данные'));
 
+  // The HUD (src/hud.js, from braga-3d): the walk and game controls in one
+  // shell with seven slots, one sheet and one toast line. On by default
+  // (cities/barcelos.json hud_default); ?hud=1 keeps the plain walk HUD, ?hud=2
+  // forces the shell. If the chunk fails to load, the plain HUD shows.
+  const hudParam = new URLSearchParams(location.search).get('hud');
+  const HUD2 = hudParam === '2' || (CITY.hud_default === true && hudParam !== '1');
+  let hud = null;
+  if (HUD2) {
+    // the safe areas come alive on iOS
+    const meta = document.querySelector('meta[name=viewport]');
+    if (meta && !/viewport-fit/.test(meta.content)) meta.content += ', viewport-fit=cover';
+    try {
+      const { createHud } = await import('./hud.js');
+      hud = createHud({ reducedMotion });
+    } catch {
+      hud = null;
+    }
+  }
+  debug.hud = hud;
+
   mark('start');
   // The optional layers (layer-defs.js): ?layers= > the saved choice > the
   // device class default. A layer that is off is never fetched; the Layers
@@ -1189,15 +1209,23 @@ async function start() {
           home,
           reducedMotion,
           debug,
-          city: CITY.id || 'braga',
+          city: CITY.id || 'barcelos',
           onTouchFlight: (input) => flyKeys?.setPadInput(input),
           setTime: (name) => modeTime(name),
-          onEnter: () => document.body.classList.add('is-game'),
+          // the game HUD mounts into the shell's slots
+          shell: hud,
+          onEnter: () => {
+            document.body.classList.add('is-game');
+            // before the game HUD's show(), which sets the objective
+            hud?.setMode('game');
+          },
           onExit: () => {
             document.body.classList.remove('is-game');
+            hud?.setMode('map');
             modeCtx.onExit();
           },
         });
+        debug.game = game;
         return game;
       }).catch((error) => {
         gameLoad = null;
@@ -1235,16 +1263,28 @@ async function start() {
           reducedMotion,
           bounds: terrain.bounds,
           water: () => nature?.waterRings ?? null,
+          // HUD: the place chip opens a sheet with the landmark's own line and photo
+          hud,
+          placeInfo: hud ? (i) => {
+            const d = marks.items[i]?.data;
+            return d ? { name: d.name, short: d.short || '', image: d.image ? assetUrl(d.image) : null } : null;
+          } : null,
           onEnter: () => {
             document.body.classList.add('is-walk');
+            hud?.setMode('walk');
+            if (hud) ui.setToastSink((msg, o) => hud.say(msg, o));
             mapLines(false);
           },
           onExit: () => {
             document.body.classList.remove('is-walk');
+            if (hud) ui.setToastSink(null);
+            hud?.setMode('map');
             mapLines(true);
             modeCtx.onExit();
           },
         });
+        // an open sheet covers an edge: the view shifts so the walker stays in the free part
+        hud?.onInset((r) => walk?.setViewInset(r));
         debug.walk = walk;
         return walk;
       }).catch((error) => {
@@ -1880,6 +1920,7 @@ async function start() {
       simAcc = 0;
     }
     seasons?.update(rawDt); // season blend, leaves, snow, quality (seasons.js)
+    game?.update(dt); // fog reveal, beacons, scanning, combo (game.js)
     marks.updatePins(clock, !reducedMotion, camera.position);
     pulseHoverPin(rawDt);
     // light mode: the landmarks are the only shadow casters. Several modules
@@ -2161,6 +2202,17 @@ async function start() {
   });
   const layersUI = createLayersUI({ layers, stateOf, sources, retry: retryLayer, reducedMotion });
   debug.layersUI = layersUI;
+
+  // the phone map screen (<= 600 px, src/phone-v2.js, from braga-3d): one bottom
+  // sheet, a column of round buttons and a tab bar. On by default
+  // (cities/barcelos.json phone_default); ?phone=1 keeps the earlier screen.
+  if (CITY.phone_default === true && new URLSearchParams(location.search).get('phone') !== '1') {
+    try {
+      debug.phone = (await import('./phone-v2.js')).installPhoneV2();
+    } catch (error) {
+      console.warn('[barcelos] phone screen off', error);
+    }
+  }
 
   loader.set(0.95, t('Первый кадр'));
   await nextFrame();
